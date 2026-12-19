@@ -38,7 +38,7 @@ make ui-check        # web: biome, tsc, vitest (requires bun)
 | `compare` | side-by-side metrics of result files |
 | `cli`, `cmd/ninjabot` | the command line, reusable with custom strategies |
 | `strategy` | `Strategy`, `StreamingStrategy`, controller, `Registry` |
-| `indicator`, `indicator/stream` | talib wrappers; incremental indicators matching talib |
+| `indicator`, `indicator/stream` | TA-Lib (`ta-lib.github.io/go`) batch wrappers; incremental indicators on TA-Lib streams |
 | `report`, `tools/metrics` | robustness statistics |
 | `exchange` | paper wallet, CSV parsing/resampling, Binance |
 | `order` | order controller, positions, trades, tags and ledgers |

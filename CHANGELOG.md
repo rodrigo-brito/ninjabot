@@ -24,7 +24,7 @@ reason, so a different result can be traced back to a deliberate correction.
   writes JSON and trades/equity/orders CSV ([ROADMAP 1.4](ROADMAP.md#14-backtestresult-and-report-package-x)).
 - `PaperWallet.InitialValue`, `FeesPaid` and `Volume`.
 - Package `indicator/stream`: incremental SMA, EMA, RSI, ATR, Max, Min, Variance, StdDev, OBV,
-  MACD, Bollinger Bands, slow Stochastic and SuperTrend, reproducing go-talib values
+  MACD, Bollinger Bands, slow Stochastic and SuperTrend, matching package `indicator`
   ([ROADMAP 2.1](ROADMAP.md#21-indicatorstream-x)).
 - `strategy.StreamingStrategy`: register indicators once in `Setup` and the controller updates
   them in constant time, over the whole history; partial candles preview them without advancing.
@@ -87,6 +87,13 @@ reason, so a different result can be traced back to a deliberate correction.
 
 ### Changed
 
+- `indicator` and `indicator/stream` compute with TA-Lib's Go module,
+  [`ta-lib.github.io/go`](https://pkg.go.dev/ta-lib.github.io/go), instead of go-talib; function
+  names, signatures and the zeros before the first value are unchanged. `indicator.MaType` is now
+  that module's `MAType`: the `indicator.Type*` constants keep working, go-talib's constants do not.
+  Stream indicators with valid parameters reject a bar with a value that is not finite: `Update` and `Preview` return
+  NaN and the bar is not counted.
+
 - With a dashboard connected, a closed candle no longer recomputes every indicator over the
   whole history: the cost per candle is constant instead of growing with the backtest.
 
@@ -102,6 +109,19 @@ reason, so a different result can be traced back to a deliberate correction.
   `/api/{pair}/statistics` for tiny samples); a test that cannot run reports a p-value of 1.
 
 ### Result changes
+
+- **Indicators follow TA-Lib 0.8.4.** Values match go-talib except: MACD and MACDFix, one bar
+  later and then for about 115 bars; MACDExt, Stoch, StochRSI and MaVp with an EMA, DEMA, TEMA,
+  KAMA, MAMA or T3; BB, APO and StochF with DEMA, TEMA, KAMA, MAMA or T3 before their first value,
+  now zero; HTDcPhase; MFI, CCI and MaxIndex, MinIndex and MinMaxIndex on ties; StdDev, BB and
+  Correl over windows of equal values, now exactly zero; Correl(2), Beta(2) and LinearRegAngle(2)
+  by up to 1e-4, 5e-8 and 3e-9 relative; and
+  small prices: Correl and MFI from about 0.01, StdDev and BB about 0.000001. Parameters outside
+  TA-Lib's ranges return zeros, and the streams are never ready: a period of 1 for BB, MidPoint,
+  MidPrice, CMO, Sum, Aroon, AroonOsc, ADX, ADXR, DX, MFI, WilliamsR, MinMax and MinMaxIndex (in
+  `indicator/stream` also CCI and StdDev, which read zero before too); a
+  fast or slow period of 1 for MACD, MACDExt, APO and PPO; and periods above 100000, or 10000 for
+  the functions that take a `MaType`. The example strategies' results are unchanged.
 
 - **Windowed runs warm up before the window.** A spec `window` (and every walk-forward fold)
   used to start the strategy from scratch at `window.start`, so short windows traded nothing

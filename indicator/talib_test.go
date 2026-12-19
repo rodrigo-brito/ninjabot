@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"github.com/markcheno/go-talib"
 	"github.com/stretchr/testify/require"
+	talib "ta-lib.github.io/go"
 )
 
 // Sample OHLCV series shared by every wrapper test. The series is long enough
@@ -48,8 +48,53 @@ func samplePeriods() []float64 {
 	return values
 }
 
+var tc = talib.NewCore()
+
+// wantN runs a TA-Lib call over the sample bars and puts each value at its
+// bar, zero before the first one, as the wrappers return them.
+func wantN(k int, call func(o [][]float64) (talib.OutRange, error)) [][]float64 {
+	raw := make([][]float64, k)
+	for i := range raw {
+		raw[i] = make([]float64, sampleSize)
+	}
+	r, err := call(raw)
+	if err != nil {
+		panic(err)
+	}
+	res := make([][]float64, k)
+	for i := range res {
+		res[i] = make([]float64, sampleSize)
+		for j := 0; j < r.NBElement; j++ {
+			res[i][r.BegIdx+j] = raw[i][j]
+		}
+	}
+	return res
+}
+
+func want1(call func(o [][]float64) (talib.OutRange, error)) []float64 { return wantN(1, call)[0] }
+
+// wantInts is wantN for the functions whose outputs are bar indices.
+func wantInts(k int, call func(o [][]int32) (talib.OutRange, error)) [][]float64 {
+	raw := make([][]int32, k)
+	for i := range raw {
+		raw[i] = make([]int32, sampleSize)
+	}
+	r, err := call(raw)
+	if err != nil {
+		panic(err)
+	}
+	res := make([][]float64, k)
+	for i := range res {
+		res[i] = make([]float64, sampleSize)
+		for j := 0; j < r.NBElement; j++ {
+			res[i][r.BegIdx+j] = float64(raw[i][j])
+		}
+	}
+	return res
+}
+
 // oneSeries asserts that a wrapper returning a single series delegates to the
-// expected go-talib function.
+// expected TA-Lib function.
 func oneSeries(t *testing.T, got, want []float64) {
 	t.Helper()
 	require.Len(t, got, len(sampleClose))
@@ -63,140 +108,392 @@ func TestTalibWrappersSingleSeries(t *testing.T) {
 		want func() []float64
 	}{
 		// Overlap studies
-		{"DEMA", func() []float64 { return DEMA(sampleClose, 3) }, func() []float64 { return talib.Dema(sampleClose, 3) }},
-		{"EMA", func() []float64 { return EMA(sampleClose, 3) }, func() []float64 { return talib.Ema(sampleClose, 3) }},
-		{"HTTrendline", func() []float64 { return HTTrendline(sampleClose) }, func() []float64 { return talib.HtTrendline(sampleClose) }},
-		{"KAMA", func() []float64 { return KAMA(sampleClose, 3) }, func() []float64 { return talib.Kama(sampleClose, 3) }},
-		{"MA", func() []float64 { return MA(sampleClose, 3, TypeSMA) }, func() []float64 { return talib.Ma(sampleClose, 3, talib.SMA) }},
+		{"DEMA", func() []float64 { return DEMA(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.DEMA(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"EMA", func() []float64 { return EMA(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.EMA(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"HTTrendline", func() []float64 { return HTTrendline(sampleClose) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) {
+				return tc.HT_TRENDLINE(0, sampleSize-1, sampleClose, o[0])
+			})
+		}},
+		{"KAMA", func() []float64 { return KAMA(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.KAMA(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"MA", func() []float64 { return MA(sampleClose, 3, TypeSMA) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) {
+				return tc.MA(0, sampleSize-1, sampleClose, 3, talib.MATypeSMA, o[0])
+			})
+		}},
 		{"MaVp", func() []float64 { return MaVp(sampleClose, samplePeriod, 2, 5, TypeSMA) },
-			func() []float64 { return talib.MaVp(sampleClose, samplePeriod, 2, 5, talib.SMA) }},
-		{"MidPoint", func() []float64 { return MidPoint(sampleClose, 3) }, func() []float64 { return talib.MidPoint(sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.MAVP(0, sampleSize-1, sampleClose, samplePeriod, 2, 5, talib.MATypeSMA, o[0])
+				})
+			}},
+		{"MidPoint", func() []float64 { return MidPoint(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.MIDPOINT(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
 		{"MidPrice", func() []float64 { return MidPrice(sampleHigh, sampleLow, 3) },
-			func() []float64 { return talib.MidPrice(sampleHigh, sampleLow, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.MIDPRICE(0, sampleSize-1, sampleHigh, sampleLow, 3, o[0])
+				})
+			}},
 		{"SAR", func() []float64 { return SAR(sampleHigh, sampleLow, 0.02, 0.2) },
-			func() []float64 { return talib.Sar(sampleHigh, sampleLow, 0.02, 0.2) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.SAR(0, sampleSize-1, sampleHigh, sampleLow, 0.02, 0.2, o[0])
+				})
+			}},
 		{"SARExt", func() []float64 { return SARExt(sampleHigh, sampleLow, 0, 0, 0.02, 0.02, 0.2, 0.02, 0.02, 0.2) },
-			func() []float64 { return talib.SarExt(sampleHigh, sampleLow, 0, 0, 0.02, 0.02, 0.2, 0.02, 0.02, 0.2) }},
-		{"SMA", func() []float64 { return SMA(sampleClose, 3) }, func() []float64 { return talib.Sma(sampleClose, 3) }},
-		{"T3", func() []float64 { return T3(sampleClose, 3, 0.7) }, func() []float64 { return talib.T3(sampleClose, 3, 0.7) }},
-		{"TEMA", func() []float64 { return TEMA(sampleClose, 3) }, func() []float64 { return talib.Tema(sampleClose, 3) }},
-		{"TRIMA", func() []float64 { return TRIMA(sampleClose, 3) }, func() []float64 { return talib.Trima(sampleClose, 3) }},
-		{"WMA", func() []float64 { return WMA(sampleClose, 3) }, func() []float64 { return talib.Wma(sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.SAREXT(0, sampleSize-1, sampleHigh, sampleLow, 0, 0, 0.02, 0.02, 0.2, 0.02, 0.02, 0.2, o[0])
+				})
+			}},
+		{"SMA", func() []float64 { return SMA(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.SMA(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"T3", func() []float64 { return T3(sampleClose, 3, 0.7) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.T3(0, sampleSize-1, sampleClose, 3, 0.7, o[0]) })
+		}},
+		{"TEMA", func() []float64 { return TEMA(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.TEMA(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"TRIMA", func() []float64 { return TRIMA(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.TRIMA(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"WMA", func() []float64 { return WMA(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.WMA(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
 
 		// Momentum indicators
 		{"ADX", func() []float64 { return ADX(sampleHigh, sampleLow, sampleClose, 3) },
-			func() []float64 { return talib.Adx(sampleHigh, sampleLow, sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.ADX(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, 3, o[0])
+				})
+			}},
 		{"ADXR", func() []float64 { return ADXR(sampleHigh, sampleLow, sampleClose, 3) },
-			func() []float64 { return talib.AdxR(sampleHigh, sampleLow, sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.ADXR(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, 3, o[0])
+				})
+			}},
 		{"APO", func() []float64 { return APO(sampleClose, 3, 6, TypeSMA) },
-			func() []float64 { return talib.Apo(sampleClose, 3, 6, talib.SMA) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.APO(0, sampleSize-1, sampleClose, 3, 6, talib.MATypeSMA, o[0])
+				})
+			}},
 		{"AroonOsc", func() []float64 { return AroonOsc(sampleHigh, sampleLow, 3) },
-			func() []float64 { return talib.AroonOsc(sampleHigh, sampleLow, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.AROONOSC(0, sampleSize-1, sampleHigh, sampleLow, 3, o[0])
+				})
+			}},
 		{"BOP", func() []float64 { return BOP(sampleOpen, sampleHigh, sampleLow, sampleClose) },
-			func() []float64 { return talib.Bop(sampleOpen, sampleHigh, sampleLow, sampleClose) }},
-		{"CMO", func() []float64 { return CMO(sampleClose, 3) }, func() []float64 { return talib.Cmo(sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.BOP(0, sampleSize-1, sampleOpen, sampleHigh, sampleLow, sampleClose, o[0])
+				})
+			}},
+		{"CMO", func() []float64 { return CMO(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.CMO(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
 		{"CCI", func() []float64 { return CCI(sampleHigh, sampleLow, sampleClose, 3) },
-			func() []float64 { return talib.Cci(sampleHigh, sampleLow, sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.CCI(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, 3, o[0])
+				})
+			}},
 		{"DX", func() []float64 { return DX(sampleHigh, sampleLow, sampleClose, 3) },
-			func() []float64 { return talib.Dx(sampleHigh, sampleLow, sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.DX(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, 3, o[0])
+				})
+			}},
 		{"MinusDI", func() []float64 { return MinusDI(sampleHigh, sampleLow, sampleClose, 3) },
-			func() []float64 { return talib.MinusDI(sampleHigh, sampleLow, sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.MINUS_DI(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, 3, o[0])
+				})
+			}},
 		{"MinusDM", func() []float64 { return MinusDM(sampleHigh, sampleLow, 3) },
-			func() []float64 { return talib.MinusDM(sampleHigh, sampleLow, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.MINUS_DM(0, sampleSize-1, sampleHigh, sampleLow, 3, o[0])
+				})
+			}},
 		{"MFI", func() []float64 { return MFI(sampleHigh, sampleLow, sampleClose, sampleVolume, 3) },
-			func() []float64 { return talib.Mfi(sampleHigh, sampleLow, sampleClose, sampleVolume, 3) }},
-		{"Momentum", func() []float64 { return Momentum(sampleClose, 3) }, func() []float64 { return talib.Mom(sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.MFI(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, sampleVolume, 3, o[0])
+				})
+			}},
+		{"Momentum", func() []float64 { return Momentum(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.MOM(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
 		{"PlusDI", func() []float64 { return PlusDI(sampleHigh, sampleLow, sampleClose, 3) },
-			func() []float64 { return talib.PlusDI(sampleHigh, sampleLow, sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.PLUS_DI(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, 3, o[0])
+				})
+			}},
 		{"PlusDM", func() []float64 { return PlusDM(sampleHigh, sampleLow, 3) },
-			func() []float64 { return talib.PlusDM(sampleHigh, sampleLow, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.PLUS_DM(0, sampleSize-1, sampleHigh, sampleLow, 3, o[0])
+				})
+			}},
 		{"PPO", func() []float64 { return PPO(sampleClose, 3, 6, TypeSMA) },
-			func() []float64 { return talib.Ppo(sampleClose, 3, 6, talib.SMA) }},
-		{"ROCP", func() []float64 { return ROCP(sampleClose, 3) }, func() []float64 { return talib.Rocp(sampleClose, 3) }},
-		{"ROC", func() []float64 { return ROC(sampleClose, 3) }, func() []float64 { return talib.Roc(sampleClose, 3) }},
-		{"ROCR", func() []float64 { return ROCR(sampleClose, 3) }, func() []float64 { return talib.Rocr(sampleClose, 3) }},
-		{"ROCR100", func() []float64 { return ROCR100(sampleClose, 3) }, func() []float64 { return talib.Rocr100(sampleClose, 3) }},
-		{"RSI", func() []float64 { return RSI(sampleClose, 3) }, func() []float64 { return talib.Rsi(sampleClose, 3) }},
-		{"Trix", func() []float64 { return Trix(sampleClose, 3) }, func() []float64 { return talib.Trix(sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.PPO(0, sampleSize-1, sampleClose, 3, 6, talib.MATypeSMA, o[0])
+				})
+			}},
+		{"ROCP", func() []float64 { return ROCP(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.ROCP(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"ROC", func() []float64 { return ROC(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.ROC(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"ROCR", func() []float64 { return ROCR(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.ROCR(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"ROCR100", func() []float64 { return ROCR100(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.ROCR100(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"RSI", func() []float64 { return RSI(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.RSI(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"Trix", func() []float64 { return Trix(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.TRIX(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
 		{"UltOsc", func() []float64 { return UltOsc(sampleHigh, sampleLow, sampleClose, 2, 3, 4) },
-			func() []float64 { return talib.UltOsc(sampleHigh, sampleLow, sampleClose, 2, 3, 4) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.ULTOSC(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, 2, 3, 4, o[0])
+				})
+			}},
 		{"WilliamsR", func() []float64 { return WilliamsR(sampleHigh, sampleLow, sampleClose, 3) },
-			func() []float64 { return talib.WillR(sampleHigh, sampleLow, sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.WILLR(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, 3, o[0])
+				})
+			}},
 
 		// Volume indicators
 		{"Ad", func() []float64 { return Ad(sampleHigh, sampleLow, sampleClose, sampleVolume) },
-			func() []float64 { return talib.Ad(sampleHigh, sampleLow, sampleClose, sampleVolume) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.AD(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, sampleVolume, o[0])
+				})
+			}},
 		{"AdOsc", func() []float64 { return AdOsc(sampleHigh, sampleLow, sampleClose, sampleVolume, 3, 6) },
-			func() []float64 { return talib.AdOsc(sampleHigh, sampleLow, sampleClose, sampleVolume, 3, 6) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.ADOSC(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, sampleVolume, 3, 6, o[0])
+				})
+			}},
 		{"OBV", func() []float64 { return OBV(sampleClose, sampleVolume) },
-			func() []float64 { return talib.Obv(sampleClose, sampleVolume) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.OBV(0, sampleSize-1, sampleClose, sampleVolume, o[0])
+				})
+			}},
 
 		// Volatility indicators
 		{"ATR", func() []float64 { return ATR(sampleHigh, sampleLow, sampleClose, 3) },
-			func() []float64 { return talib.Atr(sampleHigh, sampleLow, sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.ATR(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, 3, o[0])
+				})
+			}},
 		{"NATR", func() []float64 { return NATR(sampleHigh, sampleLow, sampleClose, 3) },
-			func() []float64 { return talib.Natr(sampleHigh, sampleLow, sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.NATR(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, 3, o[0])
+				})
+			}},
 		{"TRANGE", func() []float64 { return TRANGE(sampleHigh, sampleLow, sampleClose) },
-			func() []float64 { return talib.TRange(sampleHigh, sampleLow, sampleClose) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.TRANGE(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, o[0])
+				})
+			}},
 
 		// Price transforms
 		{"AvgPrice", func() []float64 { return AvgPrice(sampleOpen, sampleHigh, sampleLow, sampleClose) },
-			func() []float64 { return talib.AvgPrice(sampleOpen, sampleHigh, sampleLow, sampleClose) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.AVGPRICE(0, sampleSize-1, sampleOpen, sampleHigh, sampleLow, sampleClose, o[0])
+				})
+			}},
 		{"MedPrice", func() []float64 { return MedPrice(sampleHigh, sampleLow) },
-			func() []float64 { return talib.MedPrice(sampleHigh, sampleLow) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.MEDPRICE(0, sampleSize-1, sampleHigh, sampleLow, o[0])
+				})
+			}},
 		{"TypPrice", func() []float64 { return TypPrice(sampleHigh, sampleLow, sampleClose) },
-			func() []float64 { return talib.TypPrice(sampleHigh, sampleLow, sampleClose) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.TYPPRICE(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, o[0])
+				})
+			}},
 		{"WCLPrice", func() []float64 { return WCLPrice(sampleHigh, sampleLow, sampleClose) },
-			func() []float64 { return talib.WclPrice(sampleHigh, sampleLow, sampleClose) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.WCLPRICE(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, o[0])
+				})
+			}},
 
 		// Cycle indicators
-		{"HTDcPeriod", func() []float64 { return HTDcPeriod(sampleClose) }, func() []float64 { return talib.HtDcPeriod(sampleClose) }},
-		{"HTDcPhase", func() []float64 { return HTDcPhase(sampleClose) }, func() []float64 { return talib.HtDcPhase(sampleClose) }},
-		{"HTTrendMode", func() []float64 { return HTTrendMode(sampleClose) }, func() []float64 { return talib.HtTrendMode(sampleClose) }},
+		{"HTDcPeriod", func() []float64 { return HTDcPeriod(sampleClose) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.HT_DCPERIOD(0, sampleSize-1, sampleClose, o[0]) })
+		}},
+		{"HTDcPhase", func() []float64 { return HTDcPhase(sampleClose) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.HT_DCPHASE(0, sampleSize-1, sampleClose, o[0]) })
+		}},
+		{"HTTrendMode", func() []float64 { return HTTrendMode(sampleClose) }, func() []float64 {
+			return wantInts(1, func(o [][]int32) (talib.OutRange, error) { return tc.HT_TRENDMODE(0, sampleSize-1, sampleClose, o[0]) })[0]
+		}},
 
 		// Statistic functions
 		{"Beta", func() []float64 { return Beta(sampleClose, sampleOpen, 3) },
-			func() []float64 { return talib.Beta(sampleClose, sampleOpen, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.BETA(0, sampleSize-1, sampleClose, sampleOpen, 3, o[0])
+				})
+			}},
 		{"Correl", func() []float64 { return Correl(sampleClose, sampleOpen, 3) },
-			func() []float64 { return talib.Correl(sampleClose, sampleOpen, 3) }},
-		{"LinearReg", func() []float64 { return LinearReg(sampleClose, 3) }, func() []float64 { return talib.LinearReg(sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.CORREL(0, sampleSize-1, sampleClose, sampleOpen, 3, o[0])
+				})
+			}},
+		{"LinearReg", func() []float64 { return LinearReg(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) {
+				return tc.LINEARREG(0, sampleSize-1, sampleClose, 3, o[0])
+			})
+		}},
 		{"LinearRegAngle", func() []float64 { return LinearRegAngle(sampleClose, 3) },
-			func() []float64 { return talib.LinearRegAngle(sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.LINEARREG_ANGLE(0, sampleSize-1, sampleClose, 3, o[0])
+				})
+			}},
 		{"LinearRegIntercept", func() []float64 { return LinearRegIntercept(sampleClose, 3) },
-			func() []float64 { return talib.LinearRegIntercept(sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.LINEARREG_INTERCEPT(0, sampleSize-1, sampleClose, 3, o[0])
+				})
+			}},
 		{"LinearRegSlope", func() []float64 { return LinearRegSlope(sampleClose, 3) },
-			func() []float64 { return talib.LinearRegSlope(sampleClose, 3) }},
-		{"StdDev", func() []float64 { return StdDev(sampleClose, 3, 1) }, func() []float64 { return talib.StdDev(sampleClose, 3, 1) }},
-		{"TSF", func() []float64 { return TSF(sampleClose, 3) }, func() []float64 { return talib.Tsf(sampleClose, 3) }},
-		{"Var", func() []float64 { return Var(sampleClose, 3) }, func() []float64 { return talib.Var(sampleClose, 3) }},
+			func() []float64 {
+				return want1(func(o [][]float64) (talib.OutRange, error) {
+					return tc.LINEARREG_SLOPE(0, sampleSize-1, sampleClose, 3, o[0])
+				})
+			}},
+		{"StdDev", func() []float64 { return StdDev(sampleClose, 3, 1) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) {
+				return tc.STDDEV(0, sampleSize-1, sampleClose, 3, 1, o[0])
+			})
+		}},
+		{"TSF", func() []float64 { return TSF(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.TSF(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"Var", func() []float64 { return Var(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.VAR(0, sampleSize-1, sampleClose, 3, 1, o[0]) })
+		}},
 
 		// Math transforms
-		{"Acos", func() []float64 { return Acos(sampleUnit()) }, func() []float64 { return talib.Acos(sampleUnit()) }},
-		{"Asin", func() []float64 { return Asin(sampleUnit()) }, func() []float64 { return talib.Asin(sampleUnit()) }},
-		{"Atan", func() []float64 { return Atan(sampleClose) }, func() []float64 { return talib.Atan(sampleClose) }},
-		{"Ceil", func() []float64 { return Ceil(sampleClose) }, func() []float64 { return talib.Ceil(sampleClose) }},
-		{"Cos", func() []float64 { return Cos(sampleClose) }, func() []float64 { return talib.Cos(sampleClose) }},
-		{"Cosh", func() []float64 { return Cosh(sampleUnit()) }, func() []float64 { return talib.Cosh(sampleUnit()) }},
-		{"Exp", func() []float64 { return Exp(sampleUnit()) }, func() []float64 { return talib.Exp(sampleUnit()) }},
-		{"Floor", func() []float64 { return Floor(sampleClose) }, func() []float64 { return talib.Floor(sampleClose) }},
-		{"Ln", func() []float64 { return Ln(sampleClose) }, func() []float64 { return talib.Ln(sampleClose) }},
-		{"Log10", func() []float64 { return Log10(sampleClose) }, func() []float64 { return talib.Log10(sampleClose) }},
-		{"Sin", func() []float64 { return Sin(sampleClose) }, func() []float64 { return talib.Sin(sampleClose) }},
-		{"Sinh", func() []float64 { return Sinh(sampleUnit()) }, func() []float64 { return talib.Sinh(sampleUnit()) }},
-		{"Sqrt", func() []float64 { return Sqrt(sampleClose) }, func() []float64 { return talib.Sqrt(sampleClose) }},
-		{"Tan", func() []float64 { return Tan(sampleClose) }, func() []float64 { return talib.Tan(sampleClose) }},
-		{"Tanh", func() []float64 { return Tanh(sampleClose) }, func() []float64 { return talib.Tanh(sampleClose) }},
+		{"Acos", func() []float64 { return Acos(sampleUnit()) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.ACOS(0, sampleSize-1, sampleUnit(), o[0]) })
+		}},
+		{"Asin", func() []float64 { return Asin(sampleUnit()) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.ASIN(0, sampleSize-1, sampleUnit(), o[0]) })
+		}},
+		{"Atan", func() []float64 { return Atan(sampleClose) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.ATAN(0, sampleSize-1, sampleClose, o[0]) })
+		}},
+		{"Ceil", func() []float64 { return Ceil(sampleClose) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.CEIL(0, sampleSize-1, sampleClose, o[0]) })
+		}},
+		{"Cos", func() []float64 { return Cos(sampleClose) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.COS(0, sampleSize-1, sampleClose, o[0]) })
+		}},
+		{"Cosh", func() []float64 { return Cosh(sampleUnit()) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.COSH(0, sampleSize-1, sampleUnit(), o[0]) })
+		}},
+		{"Exp", func() []float64 { return Exp(sampleUnit()) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.EXP(0, sampleSize-1, sampleUnit(), o[0]) })
+		}},
+		{"Floor", func() []float64 { return Floor(sampleClose) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.FLOOR(0, sampleSize-1, sampleClose, o[0]) })
+		}},
+		{"Ln", func() []float64 { return Ln(sampleClose) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.LN(0, sampleSize-1, sampleClose, o[0]) })
+		}},
+		{"Log10", func() []float64 { return Log10(sampleClose) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.LOG10(0, sampleSize-1, sampleClose, o[0]) })
+		}},
+		{"Sin", func() []float64 { return Sin(sampleClose) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.SIN(0, sampleSize-1, sampleClose, o[0]) })
+		}},
+		{"Sinh", func() []float64 { return Sinh(sampleUnit()) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.SINH(0, sampleSize-1, sampleUnit(), o[0]) })
+		}},
+		{"Sqrt", func() []float64 { return Sqrt(sampleClose) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.SQRT(0, sampleSize-1, sampleClose, o[0]) })
+		}},
+		{"Tan", func() []float64 { return Tan(sampleClose) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.TAN(0, sampleSize-1, sampleClose, o[0]) })
+		}},
+		{"Tanh", func() []float64 { return Tanh(sampleClose) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.TANH(0, sampleSize-1, sampleClose, o[0]) })
+		}},
 
 		// Math operators
-		{"Add", func() []float64 { return Add(sampleHigh, sampleLow) }, func() []float64 { return talib.Add(sampleHigh, sampleLow) }},
-		{"Div", func() []float64 { return Div(sampleHigh, sampleLow) }, func() []float64 { return talib.Div(sampleHigh, sampleLow) }},
-		{"Max", func() []float64 { return Max(sampleClose, 3) }, func() []float64 { return talib.Max(sampleClose, 3) }},
-		{"MaxIndex", func() []float64 { return MaxIndex(sampleClose, 3) }, func() []float64 { return talib.MaxIndex(sampleClose, 3) }},
-		{"Min", func() []float64 { return Min(sampleClose, 3) }, func() []float64 { return talib.Min(sampleClose, 3) }},
-		{"MinIndex", func() []float64 { return MinIndex(sampleClose, 3) }, func() []float64 { return talib.MinIndex(sampleClose, 3) }},
-		{"Mult", func() []float64 { return Mult(sampleHigh, sampleLow) }, func() []float64 { return talib.Mult(sampleHigh, sampleLow) }},
-		{"Sub", func() []float64 { return Sub(sampleHigh, sampleLow) }, func() []float64 { return talib.Sub(sampleHigh, sampleLow) }},
-		{"Sum", func() []float64 { return Sum(sampleClose, 3) }, func() []float64 { return talib.Sum(sampleClose, 3) }},
+		{"Add", func() []float64 { return Add(sampleHigh, sampleLow) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) {
+				return tc.ADD(0, sampleSize-1, sampleHigh, sampleLow, o[0])
+			})
+		}},
+		{"Div", func() []float64 { return Div(sampleHigh, sampleLow) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) {
+				return tc.DIV(0, sampleSize-1, sampleHigh, sampleLow, o[0])
+			})
+		}},
+		{"Max", func() []float64 { return Max(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.MAX(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"MaxIndex", func() []float64 { return MaxIndex(sampleClose, 3) }, func() []float64 {
+			return wantInts(1, func(o [][]int32) (talib.OutRange, error) { return tc.MAXINDEX(0, sampleSize-1, sampleClose, 3, o[0]) })[0]
+		}},
+		{"Min", func() []float64 { return Min(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.MIN(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
+		{"MinIndex", func() []float64 { return MinIndex(sampleClose, 3) }, func() []float64 {
+			return wantInts(1, func(o [][]int32) (talib.OutRange, error) { return tc.MININDEX(0, sampleSize-1, sampleClose, 3, o[0]) })[0]
+		}},
+		{"Mult", func() []float64 { return Mult(sampleHigh, sampleLow) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) {
+				return tc.MULT(0, sampleSize-1, sampleHigh, sampleLow, o[0])
+			})
+		}},
+		{"Sub", func() []float64 { return Sub(sampleHigh, sampleLow) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) {
+				return tc.SUB(0, sampleSize-1, sampleHigh, sampleLow, o[0])
+			})
+		}},
+		{"Sum", func() []float64 { return Sum(sampleClose, 3) }, func() []float64 {
+			return want1(func(o [][]float64) (talib.OutRange, error) { return tc.SUM(0, sampleSize-1, sampleClose, 3, o[0]) })
+		}},
 	}
 
 	for _, tt := range tests {
@@ -209,7 +506,10 @@ func TestTalibWrappersSingleSeries(t *testing.T) {
 func TestTalibWrappersMultiSeries(t *testing.T) {
 	t.Run("BB returns upper, middle and lower bands", func(t *testing.T) {
 		upper, middle, lower := BB(sampleClose, 5, 2, TypeSMA)
-		wantUpper, wantMiddle, wantLower := talib.BBands(sampleClose, 5, 2, 2, talib.SMA)
+		want := wantN(3, func(o [][]float64) (talib.OutRange, error) {
+			return tc.BBANDS(0, sampleSize-1, sampleClose, 5, 2, 2, talib.MATypeSMA, o[0], o[1], o[2])
+		})
+		wantUpper, wantMiddle, wantLower := want[0], want[1], want[2]
 
 		require.Equal(t, wantUpper, upper)
 		require.Equal(t, wantMiddle, middle)
@@ -219,7 +519,10 @@ func TestTalibWrappersMultiSeries(t *testing.T) {
 
 	t.Run("MAMA", func(t *testing.T) {
 		mama, fama := MAMA(sampleClose, 0.5, 0.05)
-		wantMama, wantFama := talib.Mama(sampleClose, 0.5, 0.05)
+		want := wantN(2, func(o [][]float64) (talib.OutRange, error) {
+			return tc.MAMA(0, sampleSize-1, sampleClose, 0.5, 0.05, o[0], o[1])
+		})
+		wantMama, wantFama := want[0], want[1]
 
 		require.Equal(t, wantMama, mama)
 		require.Equal(t, wantFama, fama)
@@ -227,7 +530,10 @@ func TestTalibWrappersMultiSeries(t *testing.T) {
 
 	t.Run("Aroon", func(t *testing.T) {
 		down, up := Aroon(sampleHigh, sampleLow, 3)
-		wantDown, wantUp := talib.Aroon(sampleHigh, sampleLow, 3)
+		want := wantN(2, func(o [][]float64) (talib.OutRange, error) {
+			return tc.AROON(0, sampleSize-1, sampleHigh, sampleLow, 3, o[0], o[1])
+		})
+		wantDown, wantUp := want[0], want[1]
 
 		require.Equal(t, wantDown, down)
 		require.Equal(t, wantUp, up)
@@ -235,7 +541,10 @@ func TestTalibWrappersMultiSeries(t *testing.T) {
 
 	t.Run("MACD", func(t *testing.T) {
 		macd, signal, hist := MACD(sampleClose, 3, 6, 3)
-		wantMACD, wantSignal, wantHist := talib.Macd(sampleClose, 3, 6, 3)
+		want := wantN(3, func(o [][]float64) (talib.OutRange, error) {
+			return tc.MACD(0, sampleSize-1, sampleClose, 3, 6, 3, o[0], o[1], o[2])
+		})
+		wantMACD, wantSignal, wantHist := want[0], want[1], want[2]
 
 		require.Equal(t, wantMACD, macd)
 		require.Equal(t, wantSignal, signal)
@@ -244,7 +553,10 @@ func TestTalibWrappersMultiSeries(t *testing.T) {
 
 	t.Run("MACDExt", func(t *testing.T) {
 		macd, signal, hist := MACDExt(sampleClose, 3, TypeSMA, 6, TypeSMA, 3, TypeSMA)
-		wantMACD, wantSignal, wantHist := talib.MacdExt(sampleClose, 3, talib.SMA, 6, talib.SMA, 3, talib.SMA)
+		want := wantN(3, func(o [][]float64) (talib.OutRange, error) {
+			return tc.MACDEXT(0, sampleSize-1, sampleClose, 3, talib.MATypeSMA, 6, talib.MATypeSMA, 3, talib.MATypeSMA, o[0], o[1], o[2])
+		})
+		wantMACD, wantSignal, wantHist := want[0], want[1], want[2]
 
 		require.Equal(t, wantMACD, macd)
 		require.Equal(t, wantSignal, signal)
@@ -253,7 +565,10 @@ func TestTalibWrappersMultiSeries(t *testing.T) {
 
 	t.Run("MACDFix", func(t *testing.T) {
 		macd, signal, hist := MACDFix(sampleClose, 3)
-		wantMACD, wantSignal, wantHist := talib.MacdFix(sampleClose, 3)
+		want := wantN(3, func(o [][]float64) (talib.OutRange, error) {
+			return tc.MACDFIX(0, sampleSize-1, sampleClose, 3, o[0], o[1], o[2])
+		})
+		wantMACD, wantSignal, wantHist := want[0], want[1], want[2]
 
 		require.Equal(t, wantMACD, macd)
 		require.Equal(t, wantSignal, signal)
@@ -262,7 +577,10 @@ func TestTalibWrappersMultiSeries(t *testing.T) {
 
 	t.Run("Stoch", func(t *testing.T) {
 		slowK, slowD := Stoch(sampleHigh, sampleLow, sampleClose, 5, 3, TypeSMA, 3, TypeSMA)
-		wantK, wantD := talib.Stoch(sampleHigh, sampleLow, sampleClose, 5, 3, talib.SMA, 3, talib.SMA)
+		want := wantN(2, func(o [][]float64) (talib.OutRange, error) {
+			return tc.STOCH(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, 5, 3, talib.MATypeSMA, 3, talib.MATypeSMA, o[0], o[1])
+		})
+		wantK, wantD := want[0], want[1]
 
 		require.Equal(t, wantK, slowK)
 		require.Equal(t, wantD, slowD)
@@ -270,7 +588,10 @@ func TestTalibWrappersMultiSeries(t *testing.T) {
 
 	t.Run("StochF", func(t *testing.T) {
 		fastK, fastD := StochF(sampleHigh, sampleLow, sampleClose, 5, 3, TypeSMA)
-		wantK, wantD := talib.StochF(sampleHigh, sampleLow, sampleClose, 5, 3, talib.SMA)
+		want := wantN(2, func(o [][]float64) (talib.OutRange, error) {
+			return tc.STOCHF(0, sampleSize-1, sampleHigh, sampleLow, sampleClose, 5, 3, talib.MATypeSMA, o[0], o[1])
+		})
+		wantK, wantD := want[0], want[1]
 
 		require.Equal(t, wantK, fastK)
 		require.Equal(t, wantD, fastD)
@@ -278,7 +599,10 @@ func TestTalibWrappersMultiSeries(t *testing.T) {
 
 	t.Run("StochRSI", func(t *testing.T) {
 		fastK, fastD := StochRSI(sampleClose, 5, 5, 3, TypeSMA)
-		wantK, wantD := talib.StochRsi(sampleClose, 5, 5, 3, talib.SMA)
+		want := wantN(2, func(o [][]float64) (talib.OutRange, error) {
+			return tc.STOCHRSI(0, sampleSize-1, sampleClose, 5, 5, 3, talib.MATypeSMA, o[0], o[1])
+		})
+		wantK, wantD := want[0], want[1]
 
 		require.Equal(t, wantK, fastK)
 		require.Equal(t, wantD, fastD)
@@ -286,7 +610,10 @@ func TestTalibWrappersMultiSeries(t *testing.T) {
 
 	t.Run("HTPhasor", func(t *testing.T) {
 		inPhase, quadrature := HTPhasor(sampleClose)
-		wantInPhase, wantQuadrature := talib.HtPhasor(sampleClose)
+		want := wantN(2, func(o [][]float64) (talib.OutRange, error) {
+			return tc.HT_PHASOR(0, sampleSize-1, sampleClose, o[0], o[1])
+		})
+		wantInPhase, wantQuadrature := want[0], want[1]
 
 		require.Equal(t, wantInPhase, inPhase)
 		require.Equal(t, wantQuadrature, quadrature)
@@ -294,7 +621,10 @@ func TestTalibWrappersMultiSeries(t *testing.T) {
 
 	t.Run("HTSine", func(t *testing.T) {
 		sine, leadSine := HTSine(sampleClose)
-		wantSine, wantLeadSine := talib.HtSine(sampleClose)
+		want := wantN(2, func(o [][]float64) (talib.OutRange, error) {
+			return tc.HT_SINE(0, sampleSize-1, sampleClose, o[0], o[1])
+		})
+		wantSine, wantLeadSine := want[0], want[1]
 
 		require.Equal(t, wantSine, sine)
 		require.Equal(t, wantLeadSine, leadSine)
@@ -302,7 +632,10 @@ func TestTalibWrappersMultiSeries(t *testing.T) {
 
 	t.Run("MinMax", func(t *testing.T) {
 		min, max := MinMax(sampleClose, 3)
-		wantMin, wantMax := talib.MinMax(sampleClose, 3)
+		want := wantN(2, func(o [][]float64) (talib.OutRange, error) {
+			return tc.MINMAX(0, sampleSize-1, sampleClose, 3, o[0], o[1])
+		})
+		wantMin, wantMax := want[0], want[1]
 
 		require.Equal(t, wantMin, min)
 		require.Equal(t, wantMax, max)
@@ -310,7 +643,10 @@ func TestTalibWrappersMultiSeries(t *testing.T) {
 
 	t.Run("MinMaxIndex", func(t *testing.T) {
 		minIdx, maxIdx := MinMaxIndex(sampleClose, 3)
-		wantMin, wantMax := talib.MinMaxIndex(sampleClose, 3)
+		want := wantInts(2, func(o [][]int32) (talib.OutRange, error) {
+			return tc.MINMAXINDEX(0, sampleSize-1, sampleClose, 3, o[0], o[1])
+		})
+		wantMin, wantMax := want[0], want[1]
 
 		require.Equal(t, wantMin, minIdx)
 		require.Equal(t, wantMax, maxIdx)

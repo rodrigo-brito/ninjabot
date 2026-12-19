@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/markcheno/go-talib"
 	"github.com/stretchr/testify/require"
 
 	"github.com/rodrigo-brito/ninjabot/indicator"
@@ -55,16 +54,16 @@ func split(candles []model.Candle) series {
 	return s
 }
 
-// requireSeries compares an incremental series with talib's, value by value.
-// The indicators replicate talib's arithmetic and are bit-exact in a regular
-// build; Go may fuse multiply-adds differently in other build modes (-race
-// on arm64), hence the relative tolerance of 1e-12.
+// requireSeries compares an incremental series with the batch one of the
+// indicator package, value by value. Both run TA-Lib and are bit-exact in a
+// regular build; Go may fuse multiply-adds differently in other build modes
+// (-race on arm64), hence the relative tolerance of 1e-12.
 func requireSeries(t *testing.T, name string, expected, actual []float64) {
 	t.Helper()
 	require.Len(t, actual, len(expected), name)
 	for i := range expected {
 		if math.Abs(expected[i]-actual[i]) > 1e-12*math.Max(1, math.Abs(expected[i])) {
-			t.Fatalf("%s: index %d: talib %v, stream %v", name, i, expected[i], actual[i])
+			t.Fatalf("%s: index %d: batch %v, stream %v", name, i, expected[i], actual[i])
 		}
 	}
 }
@@ -126,43 +125,43 @@ func same(p int) int { return p + 1 }
 
 func TestParity_SMA(t *testing.T) {
 	eachCase(t, same, func(t *testing.T, _ []model.Candle, s series, p int) {
-		requireSeries(t, "SMA", talib.Sma(s.close, p), runLine(NewSMA(p), s.close))
+		requireSeries(t, "SMA", indicator.SMA(s.close, p), runLine(NewSMA(p), s.close))
 	})
 }
 
 func TestParity_EMA(t *testing.T) {
 	eachCase(t, same, func(t *testing.T, _ []model.Candle, s series, p int) {
-		requireSeries(t, "EMA", talib.Ema(s.close, p), runLine(NewEMA(p), s.close))
+		requireSeries(t, "EMA", indicator.EMA(s.close, p), runLine(NewEMA(p), s.close))
 	})
 }
 
 func TestParity_RSI(t *testing.T) {
 	eachCase(t, func(p int) int { return p + 2 }, func(t *testing.T, _ []model.Candle, s series, p int) {
-		requireSeries(t, "RSI", talib.Rsi(s.close, p), runLine(NewRSI(p), s.close))
+		requireSeries(t, "RSI", indicator.RSI(s.close, p), runLine(NewRSI(p), s.close))
 	})
 }
 
 func TestParity_ATR(t *testing.T) {
 	eachCase(t, func(p int) int { return p + 2 }, func(t *testing.T, candles []model.Candle, s series, p int) {
-		requireSeries(t, "ATR", talib.Atr(s.high, s.low, s.close, p), runBar(NewATR(p), candles))
+		requireSeries(t, "ATR", indicator.ATR(s.high, s.low, s.close, p), runBar(NewATR(p), candles))
 	})
 	candles := randomCandles(100, 1)
 	s := split(candles)
-	requireSeries(t, "ATR(1)", talib.Atr(s.high, s.low, s.close, 1), runBar(NewATR(1), candles))
+	requireSeries(t, "ATR(1)", indicator.ATR(s.high, s.low, s.close, 1), runBar(NewATR(1), candles))
 }
 
 func TestParity_MaxMin(t *testing.T) {
 	eachCase(t, same, func(t *testing.T, _ []model.Candle, s series, p int) {
-		requireSeries(t, "Max", talib.Max(s.close, p), runLine(NewMax(p), s.close))
-		requireSeries(t, "Min", talib.Min(s.close, p), runLine(NewMin(p), s.close))
+		requireSeries(t, "Max", indicator.Max(s.close, p), runLine(NewMax(p), s.close))
+		requireSeries(t, "Min", indicator.Min(s.close, p), runLine(NewMin(p), s.close))
 	})
 }
 
 func TestParity_StdDev(t *testing.T) {
 	eachCase(t, same, func(t *testing.T, _ []model.Candle, s series, p int) {
-		requireSeries(t, "Var", talib.Var(s.close, p), runLine(NewVariance(p), s.close))
-		requireSeries(t, "StdDev", talib.StdDev(s.close, p, 1), runLine(NewStdDev(p, 1), s.close))
-		requireSeries(t, "StdDev2", talib.StdDev(s.close, p, 2), runLine(NewStdDev(p, 2), s.close))
+		requireSeries(t, "Var", indicator.Var(s.close, p), runLine(NewVariance(p), s.close))
+		requireSeries(t, "StdDev", indicator.StdDev(s.close, p, 1), runLine(NewStdDev(p, 1), s.close))
+		requireSeries(t, "StdDev2", indicator.StdDev(s.close, p, 2), runLine(NewStdDev(p, 2), s.close))
 	})
 }
 
@@ -170,7 +169,7 @@ func TestParity_OBV(t *testing.T) {
 	for _, size := range sizes {
 		candles := randomCandles(size, int64(size))
 		s := split(candles)
-		requireSeries(t, "OBV", talib.Obv(s.close, s.volume), runBar(NewOBV(), candles))
+		requireSeries(t, "OBV", indicator.OBV(s.close, s.volume), runBar(NewOBV(), candles))
 	}
 }
 
@@ -182,7 +181,7 @@ func TestParity_MACD(t *testing.T) {
 			}
 			candles := randomCandles(size, int64(size+params[1]))
 			s := split(candles)
-			macd, signal, hist := talib.Macd(s.close, params[0], params[1], params[2])
+			macd, signal, hist := indicator.MACD(s.close, params[0], params[1], params[2])
 			out := runMulti(NewMACD(params[0], params[1], params[2]), candles)
 			name := fmt.Sprintf("MACD%v/n=%d", params, size)
 			requireSeries(t, name+"/macd", macd, out[0])
@@ -195,7 +194,7 @@ func TestParity_MACD(t *testing.T) {
 func TestParity_BB(t *testing.T) {
 	eachCase(t, same, func(t *testing.T, candles []model.Candle, s series, p int) {
 		for _, deviation := range []float64{1, 2} {
-			upper, middle, lower := talib.BBands(s.close, p, deviation, deviation, talib.SMA)
+			upper, middle, lower := indicator.BB(s.close, p, deviation, indicator.TypeSMA)
 			out := runMulti(NewBB(p, deviation), candles)
 			requireSeries(t, "BB/upper", upper, out[0])
 			requireSeries(t, "BB/middle", middle, out[1])
@@ -206,7 +205,7 @@ func TestParity_BB(t *testing.T) {
 
 func TestParity_BBEMA(t *testing.T) {
 	eachCase(t, same, func(t *testing.T, candles []model.Candle, s series, p int) {
-		upper, middle, lower := talib.BBands(s.close, p, 2, 2, talib.EMA)
+		upper, middle, lower := indicator.BB(s.close, p, 2, indicator.TypeEMA)
 		out := runMulti(NewBBEMA(p, 2), candles)
 		requireSeries(t, "BBEMA/upper", upper, out[0])
 		requireSeries(t, "BBEMA/middle", middle, out[1])
@@ -216,13 +215,13 @@ func TestParity_BBEMA(t *testing.T) {
 
 func TestParity_CCI(t *testing.T) {
 	eachCase(t, same, func(t *testing.T, candles []model.Candle, s series, p int) {
-		requireSeries(t, "CCI", talib.Cci(s.high, s.low, s.close, p), runBar(NewCCI(p), candles))
+		requireSeries(t, "CCI", indicator.CCI(s.high, s.low, s.close, p), runBar(NewCCI(p), candles))
 	})
 }
 
 func TestParity_WillR(t *testing.T) {
 	eachCase(t, same, func(t *testing.T, candles []model.Candle, s series, p int) {
-		requireSeries(t, "WillR", talib.WillR(s.high, s.low, s.close, p), runBar(NewWillR(p), candles))
+		requireSeries(t, "WillR", indicator.WilliamsR(s.high, s.low, s.close, p), runBar(NewWillR(p), candles))
 	})
 }
 
@@ -234,7 +233,7 @@ func TestParity_Stoch(t *testing.T) {
 			}
 			candles := randomCandles(size, int64(size+params[0]))
 			s := split(candles)
-			k, d := talib.Stoch(s.high, s.low, s.close, params[0], params[1], talib.SMA, params[2], talib.SMA)
+			k, d := indicator.Stoch(s.high, s.low, s.close, params[0], params[1], indicator.TypeSMA, params[2], indicator.TypeSMA)
 			out := runMulti(NewStoch(params[0], params[1], params[2]), candles)
 			name := fmt.Sprintf("Stoch%v/n=%d", params, size)
 			requireSeries(t, name+"/k", k, out[0])
@@ -254,7 +253,7 @@ func TestFromLineAndSources(t *testing.T) {
 	candles := randomCandles(50, 7)
 	s := split(candles)
 	bar := FromLine(NewSMA(5), Close)
-	requireSeries(t, "SMA bar", talib.Sma(s.close, 5), runBar(bar, candles))
+	requireSeries(t, "SMA bar", indicator.SMA(s.close, 5), runBar(bar, candles))
 	require.True(t, bar.Ready())
 	require.Equal(t, 4, bar.Warmup())
 	bar.Reset()
@@ -335,7 +334,7 @@ func TestDegeneratePeriods(t *testing.T) {
 	require.Panics(t, func() { NewWillR(0) })
 
 	values := split(randomCandles(20, 1)).close
-	requireSeries(t, "RSI(1)", talib.Rsi(values, 1), runLine(NewRSI(1), values))
-	requireSeries(t, "Max(1)", talib.Max(values, 1), runLine(NewMax(1), values))
+	requireSeries(t, "RSI(1)", indicator.RSI(values, 1), runLine(NewRSI(1), values))
+	requireSeries(t, "Max(1)", indicator.Max(values, 1), runLine(NewMax(1), values))
 	require.False(t, NewRSI(1).Ready())
 }

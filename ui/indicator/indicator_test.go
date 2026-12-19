@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/markcheno/go-talib"
 	"github.com/stretchr/testify/require"
 
 	ninjaindicator "github.com/rodrigo-brito/ninjabot/indicator"
@@ -36,39 +35,39 @@ func requireClose(t *testing.T, name string, expected, actual []float64) {
 	}
 }
 
-// TestIndicators_MatchTalib checks every dashboard indicator against the
-// talib computation it replaced, including the leading values it skips.
-func TestIndicators_MatchTalib(t *testing.T) {
+// TestIndicators_MatchBatch checks every dashboard indicator against the batch
+// computation of the indicator package, including the leading values it skips.
+func TestIndicators_MatchBatch(t *testing.T) {
 	df := dataframe(300)
 	ppo := func() [][]float64 {
-		fast, slow := talib.Ema(df.Close, 12), talib.Ema(df.Close, 26)
+		fast, slow := ninjaindicator.EMA(df.Close, 12), ninjaindicator.EMA(df.Close, 26)
 		values := make([]float64, len(slow))
 		for i := range slow {
 			if slow[i] != 0 {
 				values[i] = (fast[i] - slow[i]) / slow[i] * 100
 			}
 		}
-		signal := talib.Ema(values, 9)
+		signal := ninjaindicator.EMA(values, 9)
 		hist := make([]float64, len(values))
 		for i := range values {
 			hist[i] = values[i] - signal[i]
 		}
 		return [][]float64{values[35:], signal[35:], hist[35:]}
 	}
-	macd, macdSignal, macdHist := talib.Macd(df.Close, 12, 26, 9)
-	upper, middle, lower := talib.BBands(df.Close, 20, 2, 2, talib.EMA)
-	k, d := talib.Stoch(df.High, df.Low, df.Close, 14, 3, talib.SMA, 3, talib.SMA)
+	macd, macdSignal, macdHist := ninjaindicator.MACD(df.Close, 12, 26, 9)
+	upper, middle, lower := ninjaindicator.BB(df.Close, 20, 2, ninjaindicator.TypeEMA)
+	k, d := ninjaindicator.Stoch(df.High, df.Low, df.Close, 14, 3, ninjaindicator.TypeSMA, 3, ninjaindicator.TypeSMA)
 
 	for name, tc := range map[string]struct {
 		indicator ui.CustomIndicator
 		expected  [][]float64
 	}{
-		"ema":        {EMA(9, "red"), [][]float64{talib.Ema(df.Close, 9)[9:]}},
-		"sma":        {SMA(9, "red"), [][]float64{talib.Sma(df.Close, 9)[9:]}},
-		"rsi":        {RSI(14, "red"), [][]float64{talib.Rsi(df.Close, 14)[14:]}},
-		"cci":        {CCI(14, "red"), [][]float64{talib.Cci(df.High, df.Low, df.Close, 14)[14:]}},
-		"willr":      {WillR(14, "red"), [][]float64{talib.WillR(df.High, df.Low, df.Close, 14)[14:]}},
-		"obv":        {OBV("red"), [][]float64{talib.Obv(df.Close, df.Volume)}},
+		"ema":        {EMA(9, "red"), [][]float64{ninjaindicator.EMA(df.Close, 9)[9:]}},
+		"sma":        {SMA(9, "red"), [][]float64{ninjaindicator.SMA(df.Close, 9)[9:]}},
+		"rsi":        {RSI(14, "red"), [][]float64{ninjaindicator.RSI(df.Close, 14)[14:]}},
+		"cci":        {CCI(14, "red"), [][]float64{ninjaindicator.CCI(df.High, df.Low, df.Close, 14)[14:]}},
+		"willr":      {WillR(14, "red"), [][]float64{ninjaindicator.WilliamsR(df.High, df.Low, df.Close, 14)[14:]}},
+		"obv":        {OBV("red"), [][]float64{ninjaindicator.OBV(df.Close, df.Volume)}},
 		"supertrend": {Spertrend(10, 3, "red"), [][]float64{ninjaindicator.SuperTrend(df.High, df.Low, df.Close, 10, 3)[10:]}},
 		"macd":       {MACD(12, 26, 9, "a", "b", "c"), [][]float64{macd[35:], macdSignal[35:], macdHist[35:]}},
 		"bb":         {BollingerBands(20, 2, "a", "b"), [][]float64{upper[20:], middle[20:], lower[20:]}},
