@@ -1,96 +1,47 @@
 package stream
 
+import talib "ta-lib.github.io/go"
+
 // SMA is the simple moving average of the last period values.
-type SMA struct {
-	period int
-	window ring
-	sum    float64 // running total of the last period-1 values
-	value  float64
-}
+type SMA struct{ feed }
 
 // NewSMA creates a simple moving average. Period must be positive.
 func NewSMA(period int) *SMA {
 	if period < 1 {
 		panic("stream: SMA period must be positive")
 	}
-	return &SMA{period: period, window: newRing(period)}
+	lookback, err := core.SMALookback(period)
+	return &SMA{newFeed(1, 1, lookback, err, openLine(func(h []float64) (*talib.SMAStream, float64, error) {
+		return core.SMAOpen(h, period)
+	}))}
 }
 
-func (s *SMA) Update(v float64) float64 {
-	s.window.push(v)
-	s.sum += v
-	if s.window.count < s.period {
-		return 0
-	}
-	// like talib: add the new value, average, then drop the trailing one
-	s.value = s.sum / float64(s.period)
-	s.sum -= s.window.at(s.window.count - s.period)
-	return s.value
-}
-
-func (s *SMA) Preview(v float64) float64 {
-	if s.window.count+1 < s.period {
-		return 0
-	}
-	return (s.sum + v) / float64(s.period)
-}
-
-func (s *SMA) Value() float64 { return s.value }
-func (s *SMA) Ready() bool    { return s.window.count >= s.period }
-func (s *SMA) Warmup() int    { return s.period - 1 }
-
-func (s *SMA) Reset() {
-	s.window.reset()
-	s.sum, s.value = 0, 0
-}
+func (s *SMA) Update(v float64) float64  { return s.update([3]float64{v})[0] }
+func (s *SMA) Preview(v float64) float64 { return s.preview([3]float64{v})[0] }
+func (s *SMA) Value() float64            { return s.values[0] }
+func (s *SMA) Ready() bool               { return s.ready() }
+func (s *SMA) Warmup() int               { return s.warmup() }
+func (s *SMA) Reset()                    { s.reset() }
 
 // EMA is the exponential moving average, seeded with the simple average of
 // the first period values.
-type EMA struct {
-	period int
-	k      float64
-	count  int
-	sum    float64
-	value  float64
-}
+type EMA struct{ feed }
 
 // NewEMA creates an exponential moving average with the usual smoothing
 // factor 2/(period+1). Period must be positive.
 func NewEMA(period int) *EMA {
-	return newEMA(period, 2.0/float64(period+1))
-}
-
-func newEMA(period int, k float64) *EMA {
 	if period < 1 {
 		panic("stream: EMA period must be positive")
 	}
-	return &EMA{period: period, k: k}
+	lookback, err := core.EMALookback(period)
+	return &EMA{newFeed(1, 1, lookback, err, openLine(func(h []float64) (*talib.EMAStream, float64, error) {
+		return core.EMAOpen(h, period)
+	}))}
 }
 
-func (e *EMA) Update(v float64) float64 {
-	e.count++
-	switch {
-	case e.count < e.period:
-		e.sum += v
-		return 0
-	case e.count == e.period:
-		e.sum += v
-		e.value = e.sum / float64(e.period)
-	default:
-		e.value = ((v - e.value) * e.k) + e.value
-	}
-	return e.value
-}
-
-func (e *EMA) Preview(v float64) float64 {
-	next := *e
-	return next.Update(v)
-}
-
-func (e *EMA) Value() float64 { return e.value }
-func (e *EMA) Ready() bool    { return e.count >= e.period }
-func (e *EMA) Warmup() int    { return e.period - 1 }
-
-func (e *EMA) Reset() {
-	e.count, e.sum, e.value = 0, 0, 0
-}
+func (e *EMA) Update(v float64) float64  { return e.update([3]float64{v})[0] }
+func (e *EMA) Preview(v float64) float64 { return e.preview([3]float64{v})[0] }
+func (e *EMA) Value() float64            { return e.values[0] }
+func (e *EMA) Ready() bool               { return e.ready() }
+func (e *EMA) Warmup() int               { return e.warmup() }
+func (e *EMA) Reset()                    { e.reset() }

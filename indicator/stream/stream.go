@@ -2,10 +2,10 @@
 // new bar updates the indicator in constant time, instead of recomputing the
 // whole series like the functions of the indicator package.
 //
-// Every indicator reproduces the arithmetic of go-talib, so feeding it a
-// series bar by bar yields exactly the values talib computes over the whole
-// series: Value() after the i-th update equals talib.X(series)[i], including
-// the zeros talib emits before the indicator is ready.
+// Every indicator runs a TA-Lib stream (ta-lib.github.io/go), so feeding it a
+// series bar by bar yields the values the indicator package computes over the
+// whole series: Value() after the i-th update equals indicator.X(series)[i],
+// including the zeros before the indicator is ready.
 //
 // Indicators are not safe for concurrent use; a strategy controller owns one
 // set per pair.
@@ -25,7 +25,7 @@ type Line interface {
 	// Ready reports whether Value is meaningful: more than Warmup bars seen.
 	Ready() bool
 	// Warmup is the number of bars consumed before the first meaningful
-	// value, the lookback of talib.
+	// value, the lookback of TA-Lib.
 	Warmup() int
 	// Reset clears the state.
 	Reset()
@@ -80,34 +80,7 @@ type lineBar struct {
 
 func (b *lineBar) Update(c *model.Candle) float64  { return b.line.Update(b.src(c)) }
 func (b *lineBar) Preview(c *model.Candle) float64 { return b.line.Preview(b.src(c)) }
-func (b *lineBar) Value() float64                 { return b.line.Value() }
-func (b *lineBar) Ready() bool                    { return b.line.Ready() }
-func (b *lineBar) Warmup() int                    { return b.line.Warmup() }
-func (b *lineBar) Reset()                         { b.line.Reset() }
-
-// ring is a fixed-size window of the last values.
-type ring struct {
-	values []float64
-	count  int // total values pushed
-}
-
-func newRing(size int) ring {
-	return ring{values: make([]float64, size)}
-}
-
-// push stores v as the newest value.
-func (r *ring) push(v float64) {
-	r.values[r.count%len(r.values)] = v
-	r.count++
-}
-
-// at returns the value pushed at absolute position i; it must still be in the
-// window.
-func (r *ring) at(i int) float64 {
-	return r.values[i%len(r.values)]
-}
-
-func (r *ring) reset() {
-	clear(r.values)
-	r.count = 0
-}
+func (b *lineBar) Value() float64                  { return b.line.Value() }
+func (b *lineBar) Ready() bool                     { return b.line.Ready() }
+func (b *lineBar) Warmup() int                     { return b.line.Warmup() }
+func (b *lineBar) Reset()                          { b.line.Reset() }

@@ -11,7 +11,6 @@ require (
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-chi/chi/v5 v5.3.2
 	github.com/jpillora/backoff v1.0.0
-	github.com/markcheno/go-talib v0.0.0-20190307022042-cd53a9264d70
 	github.com/olekukonko/tablewriter v1.1.4
 	github.com/samber/lo v1.53.0
 	github.com/schollz/progressbar/v3 v3.18.0
@@ -28,6 +27,7 @@ require (
 	gopkg.in/tucnak/telebot.v2 v2.5.0
 	gopkg.in/yaml.v3 v3.0.1
 	gorm.io/gorm v1.31.2
+	ta-lib.github.io/go v0.8.4
 )
 
 require (

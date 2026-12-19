@@ -1,9 +1,7 @@
 package indicator
 
-import "github.com/markcheno/go-talib"
-
 func SuperTrend(high, low, close []float64, atrPeriod int, factor float64) []float64 {
-	atr := talib.Atr(high, low, close, atrPeriod)
+	atr := ATR(high, low, close, atrPeriod)
 	basicUpperBand := make([]float64, len(atr))
 	basicLowerBand := make([]float64, len(atr))
 	finalUpperBand := make([]float64, len(atr))

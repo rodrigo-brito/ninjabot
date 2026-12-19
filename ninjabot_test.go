@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
+	"github.com/rodrigo-brito/ninjabot/indicator"
 	"github.com/rodrigo-brito/ninjabot/strategy"
 
-	"github.com/markcheno/go-talib"
 	log "github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/require"
 
@@ -26,7 +26,7 @@ func (e fakeStrategy) WarmupPeriod() int {
 }
 
 func (e fakeStrategy) Indicators(df *Dataframe) []strategy.ChartIndicator {
-	df.Metadata["ema9"] = talib.Ema(df.Close, 9)
+	df.Metadata["ema9"] = indicator.EMA(df.Close, 9)
 	return nil
 }
 
