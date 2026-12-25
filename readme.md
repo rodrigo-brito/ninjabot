@@ -42,6 +42,7 @@ Check [examples](examples) directory:
 - [Spot Market](examples/spotmarket/spot.go) - real account on Binance spot
 - [Futures Market](examples/futuremarket/futures.go) - real account on Binance futures, with leverage and margin type
 - [Strategies](examples/strategies) - EMA cross, OCO sell, trailing stop and turtle
+- [Crowd filter](examples/crowdfilter/crowdfilter.go) - paper wallet with an EMA cross that buys only when AssetFeed mentions and mood allow it (needs `ASSETFEED_API_KEY`; `ASSETFEED_DAYS` changes the 7 days of history it reads)
 
 ### CLI
 

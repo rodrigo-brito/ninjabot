@@ -8,6 +8,8 @@ reason, so a different result can be traced back to a deliberate correction.
 
 ### Added
 
+- Example `strategies.CrowdFilter` and `examples/crowdfilter`: an EMA cross whose buys are filtered
+  by daily mentions and the sentiment index from the AssetFeed API.
 - `PaperWallet.TakeFills`, `PaperWallet.Equity` ([ROADMAP 0.1](ROADMAP.md#01-paperwallet-hygiene-x)).
 - `order.Controller.Sync`, `order.Controller.Trades` and `order.NewSyncFeed`; `order.Result` gains
   JSON tags, `ClosedAt` and `OrderID` ([ROADMAP 0.2](ROADMAP.md#02-order-controller-synchronous-path-x)).
