@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/rodrigo-brito/ninjabot"
@@ -15,7 +18,8 @@ import (
 
 const (
 	assetFeedURL = "https://api.assetfeed.com/api/v2/get_chart_data"
-	// crowdDays is the window requested from the API. A free key covers it.
+	// crowdDays is the window requested from the API unless ASSETFEED_DAYS says
+	// otherwise.
 	crowdDays = 7
 	// crowdMaxAge is how many days a reading may trail the candle. The data of a
 	// free key can end the day before yesterday.
@@ -24,6 +28,38 @@ const (
 	// weekend) needed to say what a usual number of mentions is.
 	crowdMinBaseline = 2
 )
+
+// crowdDayOptions are the windows the API accepts.
+var crowdDayOptions = []int{3, 7, 14, 30, 90, 180, 365}
+
+// historyDays reads ASSETFEED_DAYS and falls back to 7.
+func historyDays() int {
+	days, err := strconv.Atoi(os.Getenv("ASSETFEED_DAYS"))
+	if err != nil || !slices.Contains(crowdDayOptions, days) {
+		return crowdDays
+	}
+	return days
+}
+
+// keyProblem explains a response that the user can act on, or returns "".
+func keyProblem(res *http.Response) string {
+	switch res.StatusCode {
+	case http.StatusUnauthorized:
+		return "the key was not accepted, check ASSETFEED_API_KEY"
+	case http.StatusForbidden:
+		var body struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if json.NewDecoder(res.Body).Decode(&body) == nil && body.Error.Code == "tier_restricted" {
+			return "this key does not include that many days, set ASSETFEED_DAYS to 7 or fewer"
+		}
+	case http.StatusTooManyRequests:
+		return "this key has no requests left for now, try again later"
+	}
+	return ""
+}
 
 // CrowdFilter is CrossEMA with a filter on its entries, based on what people
 // say about the coin: daily mentions and the AssetFeed Sentiment Index, from 0
@@ -48,6 +84,7 @@ type CrowdFilter struct {
 	Coins            map[string]string // pair to coin slug, eg: BTCUSDT to bitcoin
 	MinMood          float64
 	MinMentionsRatio float64
+	Days             int // days of history per request, 7 unless ASSETFEED_DAYS is set
 
 	URL    string
 	Client *http.Client
@@ -61,6 +98,7 @@ func NewCrowdFilter(apiKey string) *CrowdFilter {
 		Coins:            map[string]string{"BTCUSDT": "bitcoin", "ETHUSDT": "ethereum"},
 		MinMood:          50,
 		MinMentionsRatio: 0.8,
+		Days:             historyDays(),
 		URL:              assetFeedURL,
 		Client:           &http.Client{Timeout: 10 * time.Second},
 	}
@@ -142,7 +180,7 @@ func (c *CrowdFilter) latest(coin, kind string, today time.Time) ([]crowdPoint, 
 		"class":      {"crypto"},
 		"identifier": {coin},
 		"kind":       {kind},
-		"days":       {fmt.Sprint(crowdDays)},
+		"days":       {fmt.Sprint(c.Days)},
 	}
 	req, err := http.NewRequest(http.MethodGet, c.URL+"?"+query.Encode(), nil)
 	if err != nil {
@@ -156,6 +194,9 @@ func (c *CrowdFilter) latest(coin, kind string, today time.Time) ([]crowdPoint, 
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
+		if problem := keyProblem(res); problem != "" {
+			return nil, fmt.Errorf("assetfeed %s: %s (HTTP %d)", kind, problem, res.StatusCode)
+		}
 		return nil, fmt.Errorf("assetfeed %s: %s", kind, res.Status)
 	}
 

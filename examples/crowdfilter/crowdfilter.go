@@ -16,6 +16,9 @@ import (
 // the EMA cross buys only when the crowd reading of the coin allows it.
 //
 //	ASSETFEED_API_KEY=your-key go run ./examples/crowdfilter
+//
+// The filter reads 7 days of history. ASSETFEED_DAYS (3, 7, 14, 30, 90, 180 or
+// 365) asks for another length, if the key includes it.
 func main() {
 	ctx := context.Background()
 

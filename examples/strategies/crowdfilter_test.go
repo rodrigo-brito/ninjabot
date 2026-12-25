@@ -151,6 +151,42 @@ func TestCrowdFilter_NoReading(t *testing.T) {
 	require.ErrorContains(t, err, "422")
 }
 
+func TestCrowdFilter_Days(t *testing.T) {
+	for value, days := range map[string]int{"": 7, "30": 30, "45": 7, "many": 7} {
+		t.Setenv("ASSETFEED_DAYS", value)
+		require.Equal(t, days, NewCrowdFilter("test-key").Days, value)
+	}
+}
+
+func TestCrowdFilter_KeyProblems(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		code   string
+		want   string
+	}{
+		{http.StatusUnauthorized, "invalid_api_key", "check ASSETFEED_API_KEY"},
+		{http.StatusForbidden, "tier_restricted", "set ASSETFEED_DAYS to 7 or fewer"},
+		{http.StatusTooManyRequests, "credits_exhausted", "no requests left for now"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+					"success": false,
+					"error":   map[string]any{"code": tc.code, "message": "server text"},
+				}))
+			}))
+			defer server.Close()
+			c := NewCrowdFilter("test-key")
+			c.URL = server.URL
+
+			allowed, _, err := c.Allows("BTCUSDT", crowdNow)
+			require.ErrorContains(t, err, tc.want)
+			require.False(t, allowed)
+		})
+	}
+}
+
 // crowdFrame is a dataframe on which the fast average has just crossed the
 // slow one, upwards or downwards.
 func crowdFrame(up bool) *model.Dataframe {
